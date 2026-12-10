@@ -11,6 +11,32 @@ const corsHeaders = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+const jsonResponse = (body: unknown, status: number) =>
+    new Response(JSON.stringify(body), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status,
+    })
+
+const getSecretKey = (): string => {
+    try {
+        const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')
+        return (keys['default'] ?? '') as string
+    } catch {
+        return ''
+    }
+}
+
+// Internal callers: database triggers and cron jobs.
+const isInternalCaller = (req: Request, secretKey: string): boolean => {
+    const apiKey = req.headers.get('apikey') ?? ''
+    if (secretKey && apiKey === secretKey) return true
+    // TRANSITION ONLY: legacy service_role JWT sent as Bearer. Remove after triggers and cron use the apikey header.
+    const legacyJwt = Deno.env.get('SERVICE_ROLE_JWT') ?? ''
+    const auth = req.headers.get('Authorization') ?? ''
+    if (legacyJwt && auth === `Bearer ${legacyJwt}`) return true
+    return false
+}
+
 serve(async (req) => {
     // Handle CORS preflight
     if (req.method === 'OPTIONS') {
@@ -24,16 +50,36 @@ serve(async (req) => {
         })
     }
 
-    const authHeader = req.headers.get('Authorization')
-    const supabaseClient = createClient(
-        Deno.env.get('SUPABASE_URL') ?? '',
-        Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-        {
-            global: {
-                headers: { Authorization: authHeader || `Bearer ${Deno.env.get('SUPABASE_ANON_KEY')}` }
-            }
+    const secretKey = getSecretKey()
+    if (!secretKey) {
+        return jsonResponse({ error: 'Server configuration error: secret key missing' }, 500)
+    }
+
+    const supabaseClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', secretKey, {
+        auth: { persistSession: false, autoRefreshToken: false }
+    })
+
+    const internal = isInternalCaller(req, secretKey)
+    let callerRole: string | null = null
+    if (!internal) {
+        const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '')
+        if (!jwt) {
+            return jsonResponse({ error: 'Unauthorized' }, 401)
         }
-    )
+        const { data: userData, error: userError } = await supabaseClient.auth.getUser(jwt)
+        if (userError || !userData?.user) {
+            return jsonResponse({ error: 'Unauthorized' }, 401)
+        }
+        const { data: caller, error: callerError } = await supabaseClient
+            .from('users')
+            .select('role, status')
+            .eq('id', userData.user.id)
+            .single()
+        if (callerError || !caller || caller.status !== 'active') {
+            return jsonResponse({ error: 'Forbidden' }, 403)
+        }
+        callerRole = caller.role
+    }
 
     try {
         // Accept either { userId, messageBody } OR { to, messageBody } for direct number sends
@@ -43,6 +89,10 @@ serve(async (req) => {
             return new Response(JSON.stringify({ error: "messageBody is required" }), {
                 status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
             })
+        }
+
+        if (to && !internal && !['admin', 'manager'].includes(callerRole ?? '')) {
+            return jsonResponse({ error: 'Forbidden: only admins and managers can text a phone number directly' }, 403)
         }
 
         let targetPhone: string
