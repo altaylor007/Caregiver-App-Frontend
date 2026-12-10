@@ -7,6 +7,7 @@ const AdminCaregiversPage = () => {
     const { isSuperAdmin } = useAuth();
     const [caregivers, setCaregivers] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [showInactive, setShowInactive] = useState(false);
 
     // State for new caregiver form
     const [newEmail, setNewEmail] = useState('');
@@ -469,6 +470,15 @@ const AdminCaregiversPage = () => {
         setTimeout(() => document.body.removeChild(iframe), 1000);
     };
 
+    const visibleCaregivers = caregivers
+        .filter(cg => showInactive || cg.status === 'active')
+        .sort((a, b) => {
+            const firstA = (a.first_name || a.full_name || a.email || '').toLowerCase();
+            const firstB = (b.first_name || b.full_name || b.email || '').toLowerCase();
+            if (firstA !== firstB) return firstA.localeCompare(firstB);
+            return (a.last_name || '').toLowerCase().localeCompare((b.last_name || '').toLowerCase());
+        });
+
     return (
         <div style={{ paddingBottom: '2rem' }}>
             <h2 style={{ marginBottom: '1rem' }}>Manage Caregivers</h2>
@@ -714,28 +724,38 @@ const AdminCaregiversPage = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '2rem', marginBottom: '1rem' }}>
-                <h3 style={{ margin: 0 }}>Team Roster ({caregivers.length})</h3>
-                {caregivers.length > 0 && (
-                    <button
-                        onClick={handlePrintRoster}
-                        className="btn btn-secondary"
-                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', padding: '0.4rem 0.9rem' }}
-                        title="Print a phone roster"
-                    >
-                        <Printer size={16} /> Print Phone Roster
-                    </button>
-                )}
+                <h3 style={{ margin: 0 }}>Team Roster ({visibleCaregivers.length})</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                        <input
+                            type="checkbox"
+                            checked={showInactive}
+                            onChange={(e) => setShowInactive(e.target.checked)}
+                        />
+                        Show deactivated
+                    </label>
+                    {caregivers.length > 0 && (
+                        <button
+                            onClick={handlePrintRoster}
+                            className="btn btn-secondary"
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', padding: '0.4rem 0.9rem' }}
+                            title="Print a phone roster"
+                        >
+                            <Printer size={16} /> Print Phone Roster
+                        </button>
+                    )}
+                </div>
             </div>
 
             {loading ? (
                 <p>Loading...</p>
-            ) : caregivers.length === 0 ? (
+            ) : visibleCaregivers.length === 0 ? (
                 <div className="card" style={{ textAlign: 'center', padding: '2rem' }}>
                     <p className="text-neutral-muted">No caregivers have signed up yet.</p>
                 </div>
             ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    {caregivers.map((cg) => (
+                    {visibleCaregivers.map((cg) => (
                         <div key={cg.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem', margin: 0, opacity: cg.status === 'inactive' ? 0.6 : 1 }}>
                             <div style={{ flexGrow: 1 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
