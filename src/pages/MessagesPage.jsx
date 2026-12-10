@@ -170,7 +170,9 @@ const MessagesPage = () => {
     }, []);
 
     const fetchUsers = async () => {
-        const { data } = await supabase.from('users').select('id, full_name, role');
+        let query = supabase.from('users').select('id, full_name, role').eq('status', 'active');
+        if (!import.meta.env.DEV) query = query.eq('is_test_account', false);
+        const { data } = await query;
         if (data) setUsers(data);
     };
 
