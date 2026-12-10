@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../contexts/AuthContext';
 import { UserPlus, UserX, UserCheck, Mail, MessageSquare, Copy, KeyRound, Printer, Phone } from 'lucide-react';
 
 const AdminCaregiversPage = () => {
+    const { isSuperAdmin } = useAuth();
     const [caregivers, setCaregivers] = useState([]);
     const [loading, setLoading] = useState(true);
 
@@ -38,11 +40,13 @@ const AdminCaregiversPage = () => {
 
     const fetchCaregivers = async () => {
         setLoading(true);
-        const { data, error } = await supabase
+        let caregiversQuery = supabase
             .from('users')
             .select('id, full_name, first_name, last_name, email, phone, status, role, acknowledged_responsibilities, payroll_enabled, avatar_url, sms_enabled, sms_only_mentions, sms_shift_reminders')
             .eq('is_caregiver', true)
             .order('created_at', { ascending: false });
+        if (!isSuperAdmin) caregiversQuery = caregiversQuery.eq('is_test_account', false);
+        const { data, error } = await caregiversQuery;
 
         if (data) setCaregivers(data);
         const { data: rateRows, error: rateError } = await supabase
@@ -59,7 +63,7 @@ const AdminCaregiversPage = () => {
 
     useEffect(() => {
         fetchCaregivers();
-    }, []);
+    }, [isSuperAdmin]);
 
     const generateRandomPassword = () => {
         const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
