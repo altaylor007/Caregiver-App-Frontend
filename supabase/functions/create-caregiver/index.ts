@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.7.1';
+import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -8,6 +8,12 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
+
+const jsonResponse = (body: unknown, status: number) =>
+  new Response(JSON.stringify(body), {
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    status,
+  });
 
 serve(async (req) => {
   // Handle CORS preflight request
@@ -24,12 +30,35 @@ serve(async (req) => {
 
     // Initialize Supabase admin client with service role key to bypass RLS
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const supabaseServiceKey = Deno.env.get('SERVICE_ROLE_JWT') ?? '';
+    const secretKeys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const supabaseServiceKey = secretKeys['default'] ?? '';
+    if (!supabaseServiceKey) {
+      throw new Error('Server configuration error: secret key missing');
+    }
+
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    const jwt = authHeader.replace('Bearer ', '');
+    const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(jwt);
+    if (userError || !userData?.user) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+
+    const { data: caller, error: callerError } = await supabaseAdmin
+      .from('users')
+      .select('role, status')
+      .eq('id', userData.user.id)
+      .single();
+    if (callerError || !caller || caller.status !== 'active' || !['admin', 'manager'].includes(caller.role)) {
+      return jsonResponse({ error: 'Forbidden: only admins and managers can create caregivers' }, 403);
+    }
+
     const { email, firstName, lastName, password } = await req.json();
+    if (!email) {
+      return jsonResponse({ error: 'email is required' }, 400);
+    }
     const fullName = [firstName, lastName].filter(Boolean).join(' ');
 
     // 1. Create the user in the auth.users table
