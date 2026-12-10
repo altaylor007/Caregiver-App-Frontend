@@ -9,6 +9,26 @@ const corsHeaders = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+const getSecretKey = (): string => {
+    try {
+        const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')
+        return (keys['default'] ?? '') as string
+    } catch {
+        return ''
+    }
+}
+
+// Internal callers: the daily cron job.
+const isInternalCaller = (req: Request, secretKey: string): boolean => {
+    const apiKey = req.headers.get('apikey') ?? ''
+    if (secretKey && apiKey === secretKey) return true
+    // TRANSITION ONLY: legacy service_role JWT sent as Bearer. Remove after the cron job uses the apikey header.
+    const legacyJwt = Deno.env.get('SERVICE_ROLE_JWT') ?? ''
+    const auth = req.headers.get('Authorization') ?? ''
+    if (legacyJwt && auth === `Bearer ${legacyJwt}`) return true
+    return false
+}
+
 const TIMEZONE = 'America/Chicago'
 
 const dayOfWeekFormatter = new Intl.DateTimeFormat('en-US', {
@@ -77,11 +97,24 @@ Deno.serve(async (req) => {
         })
     }
 
+    const secretKey = getSecretKey()
+    if (!secretKey) {
+        return new Response(JSON.stringify({ error: 'Server configuration error: secret key missing' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        })
+    }
+    if (!isInternalCaller(req, secretKey)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        })
+    }
+
     try {
-        const supabaseClient = createClient(
-            Deno.env.get('SUPABASE_URL') ?? '',
-            Deno.env.get('SERVICE_ROLE_JWT') ?? ''
-        )
+        const supabaseClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', secretKey, {
+            auth: { persistSession: false, autoRefreshToken: false }
+        })
 
         // Query active users with SMS notifications enabled
         const { data: users, error: usersError } = await supabaseClient
