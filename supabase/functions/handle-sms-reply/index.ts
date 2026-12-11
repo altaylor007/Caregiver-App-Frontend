@@ -1,12 +1,20 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
-// Inline service-role client so this function never depends on the shared file being
-// separately deployed. SERVICE_ROLE_JWT is a 3-part eyJ… JWT that PostgREST accepts;
-// the new sb_secret_… format is not a JWT and is rejected ("Expected 3 parts in JWT").
+// Inline secret-key client (new Supabase API key, read from SUPABASE_SECRET_KEYS) so this
+// function never depends on the shared file being separately deployed.
+const getSecretKey = (): string => {
+    try {
+        const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')
+        return (keys['default'] ?? '') as string
+    } catch {
+        return ''
+    }
+}
+
 const supabaseClient = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',
-    Deno.env.get('SERVICE_ROLE_JWT') ?? '',
+    getSecretKey(),
     { auth: { persistSession: false, autoRefreshToken: false } }
 )
 
