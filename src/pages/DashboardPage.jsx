@@ -197,12 +197,14 @@ const DashboardPage = () => {
         setModalError('');
         try {
             // Fetch active caregivers
-            const { data: cgs, error: cgsErr } = await supabase
+            let cgsQuery = supabase
                 .from('users')
                 .select('id, full_name, first_name, last_name, avatar_url, phone, sms_enabled')
                 .eq('status', 'active')
                 .or('role.eq.caregiver,is_caregiver.eq.true')
                 .neq('id', profile.id);
+            if (!import.meta.env.DEV) cgsQuery = cgsQuery.eq('is_test_account', false);
+            const { data: cgs, error: cgsErr } = await cgsQuery;
             
             if (cgsErr) throw cgsErr;
             
@@ -299,7 +301,7 @@ const DashboardPage = () => {
             } else {
                 // Broadcast (proposed_to is null)
                 // Fetch active, sms_enabled caregivers with a phone number (excluding current user)
-                const { data: activeSmsCaregivers, error: fetchErr } = await supabase
+                let smsCaregiversQuery = supabase
                     .from('users')
                     .select('id')
                     .eq('status', 'active')
@@ -308,6 +310,8 @@ const DashboardPage = () => {
                     .neq('id', profile.id)
                     .not('phone', 'is', null)
                     .neq('phone', '');
+                if (!import.meta.env.DEV) smsCaregiversQuery = smsCaregiversQuery.eq('is_test_account', false);
+                const { data: activeSmsCaregivers, error: fetchErr } = await smsCaregiversQuery;
                     
                 if (fetchErr) throw fetchErr;
                 
