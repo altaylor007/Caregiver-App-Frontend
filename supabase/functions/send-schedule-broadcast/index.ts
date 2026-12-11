@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { createClient } from "jsr:@supabase/supabase-js@2"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -49,14 +49,25 @@ serve(async (req) => {
     }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+    let secretKey = ''
+    try {
+      secretKey = (JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')['default'] ?? '') as string
+    } catch {
+      secretKey = ''
+    }
+    if (!secretKey) {
+      return new Response(JSON.stringify({ error: "Server configuration error: secret key missing" }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
 
-    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } },
+    const supabaseClient = createClient(supabaseUrl, secretKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     })
 
-    const { data: { user: authUser }, error: authError } = await userClient.auth.getUser()
+    const jwt = authHeader.replace('Bearer ', '')
+    const { data: { user: authUser }, error: authError } = await supabaseClient.auth.getUser(jwt)
     if (authError || !authUser) {
       return new Response(JSON.stringify({ error: "Invalid token or not authenticated" }), {
         status: 401,
@@ -64,13 +75,13 @@ serve(async (req) => {
       })
     }
 
-    const { data: profile, error: profileError } = await userClient
+    const { data: profile, error: profileError } = await supabaseClient
       .from('users')
-      .select('role')
+      .select('role, status')
       .eq('id', authUser.id)
       .single()
 
-    if (profileError || !profile || !['admin', 'manager'].includes(profile.role)) {
+    if (profileError || !profile || profile.status !== 'active' || !['admin', 'manager'].includes(profile.role)) {
       return new Response(JSON.stringify({ error: "Forbidden: user role must be admin or manager" }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -111,8 +122,6 @@ serve(async (req) => {
       : `Agnes Care Team: Your schedule for ${weekLabel} has been published. View and acknowledge it here: ${ackLink}`
 
 
-    const supabaseServiceKey = Deno.env.get('SERVICE_ROLE_JWT') ?? ''
-    const supabaseClient = createClient(supabaseUrl, supabaseServiceKey)
 
     // Query active caregivers with SMS enabled and phone numbers
     const { data: users, error: usersError } = await supabaseClient
