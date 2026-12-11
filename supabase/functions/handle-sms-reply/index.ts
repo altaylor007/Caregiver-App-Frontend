@@ -18,6 +18,25 @@ const supabaseClient = createClient(
     { auth: { persistSession: false, autoRefreshToken: false } }
 )
 
+// Twilio request signature check. Twilio signs the exact webhook URL configured in the
+// Twilio console plus all POST params (sorted by name) with HMAC-SHA1 using the account
+// auth token, sent in the X-Twilio-Signature header.
+const TWILIO_WEBHOOK_URL = 'https://xbyfhfwjwbpqzghbnkih.supabase.co/functions/v1/handle-sms-reply'
+
+const computeTwilioSignature = async (authToken: string, url: string, params: [string, string][]): Promise<string> => {
+    const sorted = [...params].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    const data = url + sorted.map(([k, v]) => k + v).join('')
+    const key = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(authToken),
+        { name: 'HMAC', hash: 'SHA-1' },
+        false,
+        ['sign']
+    )
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data))
+    return btoa(String.fromCharCode(...new Uint8Array(sig)))
+}
+
 // "Trade Shifts" message_topics row
 const TRADE_SHIFTS_TOPIC_ID = '03638cf4-dfb4-4dec-9407-6c27e937ec6a';
 
@@ -25,6 +44,23 @@ serve(async (req) => {
     try {
         // 1. Twilio sends data as URL Encoded Form Data, not JSON
         const formData = await req.formData()
+
+        // LOG-ONLY for now: record whether the Twilio signature is valid, never block.
+        try {
+            const twilioAuthToken = Deno.env.get('TWILIO_AUTH_TOKEN') ?? ''
+            const providedSignature = req.headers.get('X-Twilio-Signature') ?? ''
+            const signedParams: [string, string][] = []
+            formData.forEach((value, key) => {
+                if (typeof value === 'string') signedParams.push([key, value])
+            })
+            const expectedSignature = twilioAuthToken
+                ? await computeTwilioSignature(twilioAuthToken, TWILIO_WEBHOOK_URL, signedParams)
+                : ''
+            const signatureValid = providedSignature !== '' && providedSignature === expectedSignature
+            console.log(`Twilio signature check: ${signatureValid ? 'VALID' : 'INVALID'} (header present: ${providedSignature ? 'yes' : 'no'}, auth token set: ${twilioAuthToken ? 'yes' : 'no'})`)
+        } catch (sigError) {
+            console.error('Twilio signature check error:', sigError)
+        }
 
         const fromNumber = formData.get('From') // The caregiver's phone number
         const messageBody = (formData.get('Body') ?? '').toString() // may be empty for a photo-only MMS
