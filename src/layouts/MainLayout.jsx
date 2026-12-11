@@ -146,6 +146,24 @@ const MainLayout = () => {
                         </div>
                     )}
 
+                    {!hasMultipleRoles && (profile?.role === 'admin' || profile?.role === 'manager') && (
+                        <span
+                            className="text-xs"
+                            style={{
+                                padding: '0.2rem 0.5rem',
+                                borderRadius: '4px',
+                                backgroundColor: 'var(--primary-50)',
+                                border: '1px solid var(--primary-300)',
+                                color: 'var(--primary-800)',
+                                fontWeight: 600,
+                                marginRight: '0.2rem'
+                            }}
+                            title="You are signed in with this role"
+                        >
+                            {profile.role === 'admin' ? 'Admin' : 'Manager'}
+                        </span>
+                    )}
+
                     <button
                         onClick={async () => {
                             await signOut();

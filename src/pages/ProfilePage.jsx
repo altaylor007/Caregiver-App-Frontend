@@ -104,7 +104,7 @@ const ProfilePage = () => {
                     </label>
                 </div>
                 {isUploading && <p className="text-xs text-primary-600" style={{ marginTop: '-0.5rem', marginBottom: '0.5rem' }}>Uploading...</p>}
-                <h3 className="text-sm">Caregiver Account</h3>
+                <h3 className="text-sm">{profile?.role === 'admin' ? 'Admin' : profile?.role === 'manager' ? 'Manager' : 'Caregiver'} Account</h3>
                 <p className="text-neutral-muted text-sm">{user?.email}</p>
             </div>
 
